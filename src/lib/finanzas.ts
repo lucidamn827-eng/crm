@@ -5,6 +5,7 @@ export const BASE = 0.10;
 export const PRIMERO = 0.12;
 export const PROCESADOR = 0.10;
 export const ENCARGADO = 0.10;
+export const EMPRESA = 0.05;      // pago a cuenta de la empresa: 5% para todos (en vez de 10%)
 export const POR_VALIDADA = 10;   // soles por venta validada (caller y spamer)
 export const INCENTIVO_DOMINGO = 0.05; // 5% EXTRA para el caller por sus ventas del domingo (solo caller)
 export const MIN_VENTAS_DIA = 5;  // el caller necesita 5+ ventas validadas EN EL DÍA para cobrar sus S/10 de ese día
@@ -45,7 +46,7 @@ async function _calcularDevengado() {
     db.usuario.findMany({ select: { id: true, nombre: true, usuario: true, rol: true, encargadoId: true, activo: true } }),
     db.llamada.findMany({
       where: { resultado: "ACEPTO", anulada: false },
-      select: { id: true, callerId: true, procesadorId: true, monto: true, validada: true, creadoEn: true,
+      select: { id: true, callerId: true, procesadorId: true, monto: true, validada: true, creadoEn: true, cuentaEmpresa: true,
                 caller: { select: { nombre: true } },
                 lead: { select: { nombre: true, dni: true, telefono: true, cargadoPorId: true, cargadoPor: { select: { nombre: true } } } } },
     }),
@@ -147,8 +148,8 @@ async function _calcularDevengado() {
 
     // Recorro las ventas y leads de la semana UNA sola vez, agrupando por trabajador,
     // en vez de filtrar la lista completa por cada usuario (antes: semanas × usuarios × ventas).
-    type Ag = { vendido: number; vendidoDomingo: number; validadas: number; ops: number; porDia: Map<string, number> };
-    const nuevoAg = (): Ag => ({ vendido: 0, vendidoDomingo: 0, validadas: 0, ops: 0, porDia: new Map() });
+    type Ag = { vendido: number; vendidoEmpresa: number; vendidoDomingo: number; validadas: number; ops: number; porDia: Map<string, number> };
+    const nuevoAg = (): Ag => ({ vendido: 0, vendidoEmpresa: 0, vendidoDomingo: 0, validadas: 0, ops: 0, porDia: new Map() });
     const porCaller = new Map<string, Ag>();
     const porProcesador = new Map<string, Ag>();
     const genPorSpamer = new Map<string, Ag>();   // ventas generadas por la data de cada spamer
@@ -156,20 +157,21 @@ async function _calcularDevengado() {
     for (const l of lSem) if (l.cargadoPorId) subidasPorSpamer.set(l.cargadoPorId, (subidasPorSpamer.get(l.cargadoPorId) ?? 0) + 1);
     for (const v of vSem) {
       const monto = v.monto ?? 0;
+      const emp = v.cuentaEmpresa ? monto : 0; // lo que fue a cuenta de empresa (comisiona al 5%)
       if (v.callerId) {
         const a = porCaller.get(v.callerId) ?? nuevoAg(); porCaller.set(v.callerId, a);
-        a.vendido += monto; a.ops += 1;
+        a.vendido += monto; a.vendidoEmpresa += emp; a.ops += 1;
         if (esDomingo(v.creadoEn)) a.vendidoDomingo += monto; // base para el 5% extra del domingo
         if (v.validada) { a.validadas += 1; const dd = diaDe(v.creadoEn); a.porDia.set(dd, (a.porDia.get(dd) ?? 0) + 1); }
       }
       if (v.procesadorId) {
         const a = porProcesador.get(v.procesadorId) ?? nuevoAg(); porProcesador.set(v.procesadorId, a);
-        a.vendido += monto; a.ops += 1; if (v.validada) a.validadas += 1;
+        a.vendido += monto; a.vendidoEmpresa += emp; a.ops += 1; if (v.validada) a.validadas += 1;
       }
       const sp = v.lead?.cargadoPorId;
       if (sp) {
         const a = genPorSpamer.get(sp) ?? nuevoAg(); genPorSpamer.set(sp, a);
-        a.vendido += monto; a.ops += 1; if (v.validada) a.validadas += 1;
+        a.vendido += monto; a.vendidoEmpresa += emp; a.ops += 1; if (v.validada) a.validadas += 1;
       }
     }
     // Para encargados: agrupo por equipo (una venta suma si el caller o el spamer es de su equipo).
@@ -180,7 +182,7 @@ async function _calcularDevengado() {
         const eq = equipoDe(u.id);
         if (eq.has(v.callerId) || (v.lead?.cargadoPorId && eq.has(v.lead.cargadoPorId))) {
           const a = porEncargado.get(u.id) ?? nuevoAg(); porEncargado.set(u.id, a);
-          a.vendido += (v.monto ?? 0); a.ops += 1; if (v.validada) a.validadas += 1;
+          a.vendido += (v.monto ?? 0); a.vendidoEmpresa += (v.cuentaEmpresa ? (v.monto ?? 0) : 0); a.ops += 1; if (v.validada) a.validadas += 1;
         }
       }
     }
@@ -191,7 +193,7 @@ async function _calcularDevengado() {
         const desglose = [...a.porDia.entries()].sort((x, y) => y[0].localeCompare(x[0]))
           .map(([dia, validadas]) => ({ dia, validadas, paga: validadas > 0 }));
         diasCaller.set(u.id, [...(diasCaller.get(u.id) ?? []), ...desglose]);
-        sumar(u.id, "comision", a.vendido * (callerCampeones?.has(u.id) ? PRIMERO : BASE), a.ops, a.validadas);
+        sumar(u.id, "comision", (a.vendido - a.vendidoEmpresa) * (callerCampeones?.has(u.id) ? PRIMERO : BASE) + a.vendidoEmpresa * EMPRESA, a.ops, a.validadas);
         sumar(u.id, "fijo", a.validadas * POR_VALIDADA);
         sumar(u.id, "bono", bonoDe("CALLER", a.ops));
         // Incentivo domingo: 5% EXTRA sobre lo vendido el domingo (solo caller; no afecta al encargado).
@@ -200,15 +202,15 @@ async function _calcularDevengado() {
         const subidas = subidasPorSpamer.get(u.id) ?? 0;
         const g = genPorSpamer.get(u.id);
         if (!subidas && !g) continue;
-        sumar(u.id, "comision", (g?.vendido ?? 0) * BASE, subidas, g?.validadas ?? 0);
+        sumar(u.id, "comision", ((g?.vendido ?? 0) - (g?.vendidoEmpresa ?? 0)) * BASE + (g?.vendidoEmpresa ?? 0) * EMPRESA, subidas, g?.validadas ?? 0);
         sumar(u.id, "fijo", (g?.validadas ?? 0) * POR_VALIDADA);
         sumar(u.id, "bono", bonoDe("CARGADOR", subidas));
       } else if (u.rol === "PROCESADOR") {
         const a = porProcesador.get(u.id); if (!a) continue;
-        sumar(u.id, "comision", a.vendido * PROCESADOR, a.ops, a.validadas);
+        sumar(u.id, "comision", (a.vendido - a.vendidoEmpresa) * PROCESADOR + a.vendidoEmpresa * EMPRESA, a.ops, a.validadas);
       } else if (u.rol === "ENCARGADO") {
         const a = porEncargado.get(u.id); if (!a) continue;
-        sumar(u.id, "comision", a.vendido * ENCARGADO, a.ops, a.validadas);
+        sumar(u.id, "comision", (a.vendido - a.vendidoEmpresa) * ENCARGADO + a.vendidoEmpresa * EMPRESA, a.ops, a.validadas);
       }
     }
   }
@@ -218,7 +220,8 @@ async function _calcularDevengado() {
     fecha: v.creadoEn, cliente: v.lead?.nombre ?? "—", dni: v.lead?.dni ?? "",
     telefono: v.lead?.telefono ?? "", caller: v.caller?.nombre ?? "—",
     spamer: v.lead?.cargadoPor?.nombre ?? "—", monto: v.monto ?? 0,
-    validada: v.validada, tuParte: (v.monto ?? 0) * tasa,
+    validada: v.validada, cuentaEmpresa: !!v.cuentaEmpresa,
+    tuParte: (v.monto ?? 0) * (v.cuentaEmpresa ? EMPRESA : tasa),
   });
 
   const detalleDe = (u: any) => {
