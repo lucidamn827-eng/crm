@@ -49,8 +49,10 @@ export async function PATCH(req: Request) {
     if (generarCodigo) data.codigoTg = Math.random().toString(36).slice(2, 8).toUpperCase();
     if (activo !== undefined) {
       data.activo = !!activo;
-      // Reactivar levanta también la restricción automática por desconexión.
-      if (activo) data.restringidoEn = null;
+      // Reactivar levanta la restricción automática por desconexión Y le reinicia el
+      // "último latido" a ahora: así arranca con los 20 min de lapso de nuevo y el cron
+      // no lo vuelve a restringir al instante por latido viejo.
+      if (activo) { data.restringidoEn = null; data.ultimoLatido = new Date(); }
     }
     if (notificar !== undefined) data.notificar = !!notificar;
     if (telefono !== undefined) data.telefono = telefono ? String(telefono).replace(/\D/g, "") : null;
