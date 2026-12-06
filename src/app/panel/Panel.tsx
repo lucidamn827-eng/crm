@@ -475,7 +475,7 @@ function Cola({ leads, cola, recargar, procesadores }: { leads: Lead[]; cola: an
                   <button type="button" className={`btn ${cobro.cuentaEmpresa ? "sec" : ""}`} style={{ flex: 1 }} onClick={() => setCobro({ ...cobro, cuentaEmpresa: false })}>Pago normal</button>
                   <button type="button" className={`btn ${cobro.cuentaEmpresa ? "" : "sec"}`} style={{ flex: 1 }} onClick={() => setCobro({ ...cobro, cuentaEmpresa: true })}>A cuenta de la empresa</button>
                 </div>
-                {cobro.cuentaEmpresa && <p className="sub" style={{ marginTop: 4 }}>Pago a cuenta de la empresa: la comisión es del 5% para todos.</p>}
+                {cobro.cuentaEmpresa && <p className="sub" style={{ marginTop: 4 }}>Pago a cuenta de la empresa: la comisión es la mitad de tu tasa normal (5%, o 6% si estás al 12%).</p>}
                 {!!Number(cobro.monto) && (
                   <p className="sub" style={{ textAlign: "center", marginTop: 6 }}>
                     Tu comisión: <b className="mono" style={{ color: "var(--acepto)", fontSize: 17 }}>
@@ -2245,9 +2245,9 @@ function Liquidacion({ sesion, usuarios }: { sesion: Sesion; usuarios: Usuario[]
                 <td>{v.caller}</td>
                 <td>{v.spamer}</td>
                 <td>{v.procesador}</td>
-                <td className="mono">{soles(v.monto)}{v.cuentaEmpresa && <><br /><span className="sub" style={{ color: "var(--volver)" }}>empresa 5%</span></>}</td>
+                <td className="mono">{soles(v.monto)}{v.cuentaEmpresa && <><br /><span className="sub" style={{ color: "var(--volver)" }}>empresa {Math.round(m.tasa * 50)}%</span></>}</td>
                 <td className="mono" style={{ color: "var(--acepto)", fontWeight: 600 }}>
-                  {v.anulada ? "—" : soles(v.monto * (v.cuentaEmpresa ? 0.05 : m.tasa))}
+                  {v.anulada ? "—" : soles(v.monto * (v.cuentaEmpresa ? m.tasa / 2 : m.tasa))}
                 </td>
                 <td>
                   {v.anulada

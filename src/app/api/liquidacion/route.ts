@@ -7,12 +7,13 @@ const BASE = 0.10;        // comisión normal del caller
 const PRIMERO = 0.12;     // caller que ganó el ranking la semana pasada
 const PROCESADOR = 0.10;  // quien procesa el pago
 const ENCARGADO = 0.10;   // jefe, sobre las ventas de su gente
-const EMPRESA = 0.05;     // pago a cuenta de la empresa: 5% para todos
 const POR_VALIDADA = 10;  // soles fijos por cada venta validada, para caller y spamer
 
-// Comisión de un conjunto de ventas: 5% si fue a cuenta de la empresa, si no la tasa normal.
+// Comisión de un conjunto de ventas. Si fue a cuenta de la empresa paga la MITAD de la tasa
+// normal: el caller normal (10%) cobra 5%, y el caller campeón (12%) cobra 6%. Como solo el
+// caller llega al 12%, los demás roles (siempre al 10%) se quedan en 5%.
 const comisionar = (ventas: any[], tasaNormal: number) =>
-  ventas.reduce((n, v) => n + (v.monto ?? 0) * (v.cuentaEmpresa ? EMPRESA : tasaNormal), 0);
+  ventas.reduce((n, v) => n + (v.monto ?? 0) * (v.cuentaEmpresa ? tasaNormal / 2 : tasaNormal), 0);
 
 /**
  * Liquidación semanal. Cada rol cobra distinto:

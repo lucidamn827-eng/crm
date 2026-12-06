@@ -193,7 +193,10 @@ async function _calcularDevengado() {
         const desglose = [...a.porDia.entries()].sort((x, y) => y[0].localeCompare(x[0]))
           .map(([dia, validadas]) => ({ dia, validadas, paga: validadas > 0 }));
         diasCaller.set(u.id, [...(diasCaller.get(u.id) ?? []), ...desglose]);
-        sumar(u.id, "comision", (a.vendido - a.vendidoEmpresa) * (callerCampeones?.has(u.id) ? PRIMERO : BASE) + a.vendidoEmpresa * EMPRESA, a.ops, a.validadas);
+        // La tasa de empresa es la MITAD de la tasa normal del caller: 10%→5%, y si es
+        // campeón (12%) entonces 6%. Esto solo aplica a callers; los demás roles siguen en 5%.
+        const tasaCaller = callerCampeones?.has(u.id) ? PRIMERO : BASE;
+        sumar(u.id, "comision", (a.vendido - a.vendidoEmpresa) * tasaCaller + a.vendidoEmpresa * (tasaCaller / 2), a.ops, a.validadas);
         sumar(u.id, "fijo", a.validadas * POR_VALIDADA);
         sumar(u.id, "bono", bonoDe("CALLER", a.ops));
         // Incentivo domingo: 5% EXTRA sobre lo vendido el domingo (solo caller; no afecta al encargado).
@@ -221,7 +224,7 @@ async function _calcularDevengado() {
     telefono: v.lead?.telefono ?? "", caller: v.caller?.nombre ?? "—",
     spamer: v.lead?.cargadoPor?.nombre ?? "—", monto: v.monto ?? 0,
     validada: v.validada, cuentaEmpresa: !!v.cuentaEmpresa,
-    tuParte: (v.monto ?? 0) * (v.cuentaEmpresa ? EMPRESA : tasa),
+    tuParte: (v.monto ?? 0) * (v.cuentaEmpresa ? tasa / 2 : tasa),
   });
 
   const detalleDe = (u: any) => {
