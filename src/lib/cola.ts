@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getPrioridadCola } from "@/lib/carga";
+import { getPrioridadCola, diasVentanaRepaso } from "@/lib/carga";
 
 export const MAX_INTENTOS = 3;        // un "no contestó" se intenta hasta 3 veces
 export const LAPSO_REINTENTO_MIN = 120; // 2 h de descanso antes de volver al pool
@@ -14,8 +14,9 @@ function inicioDiaLima(): Date {
 
 /** Cuántas fichas hay disponibles en el pool para llamar ahora. */
 export async function contarDisponibles(ahora = new Date()): Promise<number> {
-  // Ventana de repaso: hoy + ayer (2 días máximo).
-  const ventana = new Date(inicioDiaLima().getTime() - 86400000);
+  // Ventana de repaso: hoy + ayer (1 día). Los lunes llega hasta el sábado (2 días),
+  // porque el domingo no se trabaja y no hay data nueva para repasar.
+  const ventana = new Date(inicioDiaLima().getTime() - diasVentanaRepaso() * 86400000);
   const [nuevas, reintentos] = await Promise.all([
     db.lead.count({ where: { estado: "PENDIENTE", asignadoAId: null, archivadoEn: null, OR: [{ reactivaEn: null }, { reactivaEn: { lte: ahora } }] } }),
     // "No contestó" se repasa hasta 2 días: su último intento (reactivaEn) tiene que caer en hoy o ayer.
@@ -51,13 +52,15 @@ export async function reservarSiguiente(callerId: string): Promise<number | null
   });
   if (yaTiene) return yaTiene.id;
 
-  // Un "no contestó" que ya cumplió sus 2 h (< 3 intentos), AL AZAR. Repaso hasta 2 días (hoy o ayer).
+  // Un "no contestó" que ya cumplió sus 2 h (< 3 intentos), AL AZAR. Repaso hoy + ayer;
+  // el lunes alcanza hasta el sábado (diasVentanaRepaso() = 2) porque el domingo no se trabaja.
+  const diasRepaso = diasVentanaRepaso();
   const tomarReposada = () => reservarUna(callerId,
     `SELECT id FROM "Lead"
       WHERE estado = 'NO_CONTESTO' AND "asignadoAId" IS NULL AND "archivadoEn" IS NULL
         AND intentos < ${MAX_INTENTOS}
         AND "reactivaEn" IS NOT NULL AND "reactivaEn" <= now()
-        AND "reactivaEn" >= ((date_trunc('day', now() AT TIME ZONE 'America/Lima') - interval '1 day') AT TIME ZONE 'America/Lima')
+        AND "reactivaEn" >= ((date_trunc('day', now() AT TIME ZONE 'America/Lima') - interval '1 day' * ${diasRepaso}) AT TIME ZONE 'America/Lima')
       ORDER BY random()
       LIMIT 1 FOR UPDATE SKIP LOCKED`);
   // Data NUEVA, la más antigua primero (saltando las pospuestas con "Aún no").

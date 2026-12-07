@@ -15,6 +15,17 @@ export function rangoDelDia(dia = diaHoy()): { desde: Date; hasta: Date } {
   return { desde, hasta };
 }
 
+/**
+ * Días hacia atrás que abarca la ventana de repaso de los "no contestó".
+ * Normal = 1 (hoy + ayer). EXCEPCIÓN: el LUNES el "ayer" es domingo, día en que no se
+ * trabaja y no se genera data para repasar, así que el repaso alcanza hasta el SÁBADO
+ * (2 días atrás). El sábado y el resto de días quedan en 1.
+ */
+export function diasVentanaRepaso(): number {
+  const wd = new Intl.DateTimeFormat("en-US", { timeZone: zona(), weekday: "short" }).format(new Date());
+  return wd === "Mon" ? 2 : 1;
+}
+
 /* ===================================================================
    SUBIDA DE DATA: ahora el tope es POR SPAMER (cuánto puede subir al día).
    Lo fija el admin y persiste (Usuario.topeCargaDiaria). null = sin tope.
@@ -53,8 +64,9 @@ export async function resumenSubida(dia = diaHoy()) {
 /** Conteos del POOL de data (solo lo que todavía no cerró): para el panel del admin. */
 export async function resumenPool() {
   const base = { archivadoEn: null } as any;
-  // Ventana de repaso: hoy + ayer (máximo 1 día anterior).
-  const ventana = new Date(rangoDelDia().desde.getTime() - 86400000);
+  // Ventana de repaso: hoy + ayer (1 día). Los lunes llega hasta el sábado (2 días),
+  // porque el domingo no se trabaja. Ver diasVentanaRepaso().
+  const ventana = new Date(rangoDelDia().desde.getTime() - diasVentanaRepaso() * 86400000);
   const repaso = { ...base, estado: "NO_CONTESTO", asignadoAId: null, reactivaEn: { gte: ventana } } as any;
   const [sinLlamar, noContesto, noQuiso, repaso1, repaso2, fueraRepaso] = await Promise.all([
     db.lead.count({ where: { ...base, estado: "PENDIENTE", asignadoAId: null } }),
